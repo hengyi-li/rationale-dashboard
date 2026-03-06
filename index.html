@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rationale Word Cloud Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f5f0e8;
+  --surface: #faf7f2;
+  --border: #e0d8cc;
+  --text: #1a1814;
+  --text-muted: #8a8070;
+  --shadow: 0 2px 12px rgba(0,0,0,0.06);
+
+  --ssp-c: #2a5caa; --ssp-bg: #e8eef8; --ssp-border: #b8cce8;
+  --spp-c: #b87a1a; --spp-bg: #fdf3e0; --spp-border: #f0d090;
+  --pps-c: #b87a1a; --pps-bg: #fdf3e0; --pps-border: #f0d090;
+  --pss-c: #2a5caa; --pss-bg: #e8eef8; --pss-border: #b8cce8;
+  --local-c: #1a7a3a; --local-bg: #e4f5eb; --local-border: #9addb4;
+  --global-c: #6a3aaa; --global-bg: #f0eafa; --global-border: #c8a8e8;
+}
+
+body { background: var(--bg); color: var(--text); font-family: 'Noto Sans SC', sans-serif; min-height: 100vh; }
+
+.page-wrap { max-width: 1400px; margin: 0 auto; }
+
+/* HEADER */
+.header { padding: 24px 32px 0; }
+.header h1 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em;
+  display: flex; align-items: baseline; gap: 10px;
+}
+.header h1 .en { font-style: italic; }
+.header-sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+/* MODEL TABS */
+.model-bar {
+  display: flex; align-items: center; gap: 0;
+  padding: 16px 32px 0;
+  border-bottom: 1px solid var(--border);
+}
+.model-tab {
+  display: flex; align-items: center; gap: 7px;
+  padding: 10px 20px 12px;
+  border: none; background: transparent;
+  font-family: 'Space Grotesk', sans-serif; font-size: 13px; font-weight: 500;
+  color: var(--text-muted); cursor: pointer;
+  position: relative; transition: color 0.18s; white-space: nowrap;
+}
+.model-tab::after {
+  content: ''; position: absolute;
+  bottom: -1px; left: 20px; right: 20px;
+  height: 2px; background: transparent;
+  transition: background 0.18s; border-radius: 2px 2px 0 0;
+}
+.model-tab.active { color: var(--text); }
+.model-tab[data-m="DeepSeek"]::after { --c: #d44; }
+.model-tab[data-m="Qwen3"]::after    { --c: #4a8fd4; }
+.model-tab[data-m="Gemini"]::after   { --c: #4ab84a; }
+.model-tab[data-m="GPT-5"]::after    { --c: #aa6ed4; }
+.model-tab.active::after { background: var(--c); }
+.model-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.model-tab[data-m="DeepSeek"] .model-dot { background: #d44; }
+.model-tab[data-m="Qwen3"]    .model-dot { background: #4a8fd4; }
+.model-tab[data-m="Gemini"]   .model-dot { background: #4ab84a; }
+.model-tab[data-m="GPT-5"]    .model-dot { background: #aa6ed4; }
+.model-stats {
+  margin-left: auto; font-family: 'Space Grotesk', sans-serif; font-size: 12px;
+  color: var(--text-muted); padding-bottom: 12px; display: flex; align-items: center; gap: 6px;
+}
+.stats-name { font-weight: 600; color: var(--text); }
+
+/* GRID */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 16px 32px 28px; }
+
+/* PANEL */
+.panel {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; padding: 16px 18px 18px;
+  box-shadow: var(--shadow);
+  transition: box-shadow 0.2s;
+}
+.panel:hover { box-shadow: 0 6px 24px rgba(0,0,0,0.09); }
+
+/* Panel content fade when switching models */
+.word-cloud.switching { opacity: 0; transition: opacity 0.12s; }
+.word-cloud.visible   { opacity: 1; transition: opacity 0.18s; }
+
+/* Scroll reveal for panels and sim cards */
+.reveal {
+  opacity: 0; transform: translateY(18px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+.reveal.in { opacity: 1; transform: none; }
+.panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.panel-title { display: flex; align-items: center; gap: 8px; font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 0.04em; }
+.panel-dot { width: 8px; height: 8px; border-radius: 50%; }
+.panel-count { font-family: 'Space Grotesk', sans-serif; font-size: 11px; color: var(--text-muted); }
+
+.panel-SSP   .panel-dot { background: #2a5caa; }
+.panel-SPP   .panel-dot { background: #d4900a; }
+.panel-PPS   .panel-dot { background: #d4900a; }
+.panel-PSS   .panel-dot { background: #2a5caa; }
+.panel-Local .panel-dot { background: #1a9a4a; }
+.panel-Global .panel-dot { background: #7a4aba; }
+
+/* WORD TAGS */
+.word-cloud { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.word-tag {
+  display: inline-flex; align-items: center; padding: 0 10px;
+  border-radius: 6px; font-family: 'Noto Sans SC', sans-serif; font-weight: 500;
+  cursor: pointer; transition: transform 0.15s, filter 0.15s, box-shadow 0.15s;
+  line-height: 1; white-space: nowrap; border: 1.5px solid transparent;
+  /* stagger animation base */
+  opacity: 0; animation: tagIn 0.3s ease forwards;
+}
+.word-tag:hover {
+  transform: translateY(-2px) scale(1.04);
+  filter: brightness(1.08);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+}
+@keyframes tagIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.95); }
+  to   { opacity: 1; transform: translateY(0)  scale(1); }
+}
+.word-tag.t5 { font-size: 22px; height: 42px; border-width: 2px; }
+.word-tag.t4 { font-size: 17px; height: 34px; }
+.word-tag.t3 { font-size: 14px; height: 28px; }
+.word-tag.t2 { font-size: 12px; height: 24px; }
+.word-tag.t1 { font-size: 11px; height: 20px; padding: 0 7px; }
+
+.panel-SSP   .word-tag { color: var(--ssp-c);    background: var(--ssp-bg);    border-color: var(--ssp-border); }
+.panel-SPP   .word-tag { color: var(--spp-c);    background: var(--spp-bg);    border-color: var(--spp-border); }
+.panel-PPS   .word-tag { color: var(--pps-c);    background: var(--pps-bg);    border-color: var(--pps-border); }
+.panel-PSS   .word-tag { color: var(--pss-c);    background: var(--pss-bg);    border-color: var(--pss-border); }
+.panel-Local .word-tag { color: var(--local-c);  background: var(--local-bg);  border-color: var(--local-border); }
+.panel-Global .word-tag{ color: var(--global-c); background: var(--global-bg); border-color: var(--global-border); }
+
+/* LOADING / ERROR */
+.state-msg {
+  display: flex; align-items: center; justify-content: center;
+  height: 200px; color: var(--text-muted); font-size: 13px;
+  flex-direction: column; gap: 10px;
+}
+.spinner {
+  width: 28px; height: 28px; border: 3px solid var(--border);
+  border-top-color: var(--text-muted); border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* MODAL */
+.overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(15,12,8,0.55); z-index: 200;
+  align-items: center; justify-content: center; padding: 20px;
+  backdrop-filter: blur(4px);
+}
+.overlay.open { display: flex; animation: oa 0.18s ease; }
+@keyframes oa { from { opacity:0; } to { opacity:1; } }
+.modal {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 20px; width: 100%; max-width: 660px; max-height: 82vh;
+  display: flex; flex-direction: column;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.18);
+  animation: ma 0.2s ease; overflow: hidden;
+}
+@keyframes ma { from { opacity:0; transform: scale(0.97) translateY(10px); } to { opacity:1; transform: none; } }
+.modal-head {
+  padding: 24px 28px 18px; border-bottom: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: flex-start; flex-shrink: 0;
+}
+.modal-word-row { display: flex; align-items: baseline; gap: 12px; }
+.modal-word { font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; }
+.modal-cat-badge {
+  font-family: 'Space Grotesk', sans-serif; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.12em; padding: 3px 9px; border-radius: 4px; color: #fff;
+}
+.badge-SSP, .badge-PSS { background: #2a5caa; }
+.badge-SPP, .badge-PPS { background: #d4900a; }
+.badge-Local           { background: #1a9a4a; }
+.badge-Global          { background: #7a4aba; }
+.modal-meta { font-size: 12px; color: var(--text-muted); margin-top: 4px; font-family: 'Space Grotesk', sans-serif; }
+.modal-close {
+  background: var(--border); border: none; width: 32px; height: 32px;
+  border-radius: 50%; font-size: 18px; cursor: pointer; color: var(--text-muted);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.modal-close:hover { background: #d8d0c4; color: var(--text); }
+.modal-body { padding: 20px 28px 28px; overflow-y: auto; flex: 1; }
+.modal-body::-webkit-scrollbar { width: 5px; }
+.modal-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.sent-label {
+  font-family: 'Space Grotesk', sans-serif; font-size: 10px;
+  letter-spacing: 0.25em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 12px;
+}
+.sent-item {
+  padding: 13px 16px; background: var(--bg); border-radius: 10px;
+  border-left: 3px solid var(--border); margin-bottom: 10px;
+  font-size: 13.5px; line-height: 1.8; transition: border-color 0.15s;
+}
+.sent-item:hover { border-left-color: var(--modal-accent, #888); }
+.sent-item mark { background: transparent; font-weight: 700; color: var(--modal-accent, #888); }
+.no-sent { text-align: center; color: var(--text-muted); padding: 36px 0; font-size: 13px; }
+
+/* ── SIMILARITY SECTION ───────────────────────────────────── */
+.sim-section { padding: 0 32px 56px; }
+
+.sim-head {
+  padding-top: 28px; border-top: 1px solid var(--border); margin-bottom: 24px;
+}
+.sim-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; color: var(--text); margin-bottom: 5px;
+}
+.sim-subtitle { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 7px; }
+.sim-subtitle .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--text-muted); flex-shrink:0; }
+
+/* Master 2-col layout: left=matrices (~60%), right=bars (~40%) */
+.sim-cols { display: grid; grid-template-columns: 1fr 440px; gap: 28px; align-items: start; }
+
+.sim-col-label {
+  font-family: 'Space Grotesk', sans-serif; font-size: 12px; font-weight: 600;
+  color: var(--text); margin-bottom: 12px; display: flex; align-items: baseline; gap: 9px;
+}
+.sim-col-label .cats {
+  font-size: 11px; font-weight: 400; color: var(--text-muted); letter-spacing: 0.06em;
+}
+
+/* 2×2 model grid */
+.sim-model-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* Card shared */
+.sim-card {
+  background: #fff; border: 1px solid var(--border);
+  border-radius: 14px; padding: 16px 18px 18px;
+  box-shadow: 0 1px 6px rgba(0,0,0,0.05);
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+.sim-card:hover { box-shadow: 0 6px 20px rgba(0,0,0,0.09); transform: translateY(-2px); }
+.sim-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.sim-model-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.sim-card-name {
+  font-family: 'Space Grotesk', sans-serif; font-size: 11px; font-weight: 700;
+  color: var(--text); letter-spacing: 0.1em; text-transform: uppercase;
+}
+
+/* Matrix table */
+.sim-table {
+  border-collapse: separate; border-spacing: 3px;
+  font-family: 'Space Grotesk', sans-serif; width: 100%;
+}
+.sim-table th {
+  color: var(--text-muted); font-weight: 600; font-size: 10px;
+  letter-spacing: 0.08em; padding: 0 4px 4px; text-align: center;
+}
+.sim-table th:first-child { text-align: left; }
+.sim-table .row-label {
+  text-align: left; color: var(--text-muted); font-size: 10px; font-weight: 600;
+  letter-spacing: 0.08em; padding-right: 6px; white-space: nowrap;
+}
+.sim-cell {
+  font-size: 12px; font-weight: 700; text-align: center;
+  padding: 7px 3px; border-radius: 7px; color: #fff;
+  transition: transform 0.12s, box-shadow 0.12s; cursor: default;
+}
+.sim-cell:hover { transform: scale(1.08); box-shadow: 0 3px 10px rgba(0,0,0,0.15); position: relative; z-index: 2; }
+/* diag: neutral pill */
+.sim-cell.diag  { background: #eae4d8 !important; color: #9a9080 !important; font-weight: 500; font-size: 11px; }
+
+/* Bar cards — fill height to match matrix cards */
+.sim-bar-inner {
+  display: flex; flex-direction: column; justify-content: center; height: 100%;
+  padding: 8px 0 4px;
+}
+.sim-bar-scale {
+  display: flex; justify-content: space-between;
+  font-family: 'Space Grotesk', sans-serif; font-size: 9px;
+  color: var(--text-muted); margin-bottom: 4px; letter-spacing: 0.04em;
+}
+.sim-bar-track { height: 10px; background: var(--border); border-radius: 99px; overflow: hidden; }
+.sim-bar-fill   { height: 100%; border-radius: 99px; }
+.sim-bar-value  {
+  font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700;
+  letter-spacing: -0.03em; text-align: right; margin-top: 10px; line-height: 1;
+}
+.sim-bar-foot   { font-size: 11px; color: var(--text-muted); margin-top: 7px; }
+
+/* ── RESPONSIVE ──────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .sim-cols { grid-template-columns: 1fr; gap: 24px; }
+}
+@media (max-width: 1024px) {
+  .header    { padding: 20px 20px 0; }
+  .model-bar { padding: 12px 20px 0; flex-wrap: wrap; }
+  .model-stats { width: 100%; border-top: 1px solid var(--border);
+                 padding: 8px 0 10px; margin-top: 2px; justify-content: flex-end; }
+  .grid      { grid-template-columns: repeat(2, 1fr); padding: 14px 20px 22px; gap: 10px; }
+  .sim-section { padding: 0 20px 40px; }
+}
+@media (max-width: 768px) {
+  .header h1  { font-size: 1.35rem; }
+  .model-tab  { padding: 8px 12px 10px; font-size: 12px; gap: 5px; }
+  .model-tab::after { left: 12px; right: 12px; }
+  .grid       { grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 16px 18px; }
+  .panel      { padding: 14px 14px 16px; }
+  .panel-title { font-size: 13px; }
+  .word-tag.t5 { font-size: 18px; height: 36px; }
+  .word-tag.t4 { font-size: 14px; height: 30px; }
+  .word-tag.t3 { font-size: 12px; height: 25px; }
+  .word-tag.t2 { font-size: 11px; height: 22px; }
+  .word-tag.t1 { font-size: 10px; height: 18px; }
+  .sim-section { padding: 0 16px 36px; }
+  .sim-model-grid { gap: 10px; }
+  .sim-cell   { font-size: 10px; padding: 5px 2px; }
+  .modal      { max-height: 90vh; border-radius: 16px 16px 0 0; }
+  .overlay    { align-items: flex-end; padding: 0; }
+  .modal-head { padding: 18px 20px 14px; }
+  .modal-body { padding: 16px 20px 24px; }
+  .modal-word { font-size: 1.6rem; }
+}
+@media (max-width: 480px) {
+  .header     { padding: 16px 14px 0; }
+  .header h1  { font-size: 1.2rem; }
+  .model-bar  { padding: 10px 14px 0; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .model-bar::-webkit-scrollbar { display: none; }
+  .model-stats { display: none; }
+  .grid       { grid-template-columns: 1fr; padding: 10px 14px 16px; }
+  .sim-section { padding: 0 14px 32px; }
+  .sim-model-grid { grid-template-columns: 1fr; gap: 10px; }
+  .sim-table th, .sim-table .row-label { font-size: 9px; }
+  .sim-cell   { font-size: 10px; padding: 5px 1px; border-radius: 5px; }
+}
+</style>
+</head>
+<body>
+
+<div class="page-wrap">
+<div class="header">
+  <h1><span class="en">Rationale Word Cloud Dashboard</span></h1>
+  <div class="header-sub">· Select model to switch word cloud</div>
+  <div class="header-sub">· Click a word to view the original rationale sentences (8 sentences displayed each time)</div>
+</div>
+
+<div class="model-bar">
+  <button class="model-tab active" data-m="DeepSeek" onclick="setModel('DeepSeek')">
+    <span class="model-dot"></span>DeepSeek V3
+  </button>
+  <button class="model-tab" data-m="Qwen3" onclick="setModel('Qwen3')">
+    <span class="model-dot"></span>Qwen3 235B
+  </button>
+  <button class="model-tab" data-m="Gemini" onclick="setModel('Gemini')">
+    <span class="model-dot"></span>Gemini 2.5 Pro
+  </button>
+  <button class="model-tab" data-m="GPT-5" onclick="setModel('GPT-5')">
+    <span class="model-dot"></span>GPT-5
+  </button>
+  <div class="model-stats">
+    <span class="stats-name" id="stats-name">DeepSeek V3</span>
+    <span id="stats-info"></span>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="panel panel-SSP">
+    <div class="panel-header">
+      <div class="panel-title"><span class="panel-dot"></span>SSP</div>
+      <div class="panel-count" id="count-SSP"></div>
+    </div>
+    <div class="word-cloud" id="cloud-SSP"><div class="state-msg"><div class="spinner"></div></div></div>
+  </div>
+  <div class="panel panel-SPP">
+    <div class="panel-header">
+      <div class="panel-title"><span class="panel-dot"></span>SPP</div>
+      <div class="panel-count" id="count-SPP"></div>
+    </div>
+    <div class="word-cloud" id="cloud-SPP"><div class="state-msg"><div class="spinner"></div></div></div>
+  </div>
+  <div class="panel panel-Local">
+    <div class="panel-header">
+      <div class="panel-title"><span class="panel-dot"></span>Local</div>
+      <div class="panel-count" id="count-Local"></div>
+    </div>
+    <div class="word-cloud" id="cloud-Local"><div class="state-msg"><div class="spinner"></div></div></div>
+  </div>
+  <div class="panel panel-PPS">
+    <div class="panel-header">
+      <div class="panel-title"><span class="panel-dot"></span>PPS</div>
+      <div class="panel-count" id="count-PPS"></div>
+    </div>
+    <div class="word-cloud" id="cloud-PPS"><div class="state-msg"><div class="spinner"></div></div></div>
+  </div>
+  <div class="panel panel-PSS">
+    <div class="panel-header">
+      <div class="panel-title"><span class="panel-dot"></span>PSS</div>
+      <div class="panel-count" id="count-PSS"></div>
+    </div>
+    <div class="word-cloud" id="cloud-PSS"><div class="state-msg"><div class="spinner"></div></div></div>
+  </div>
+  <div class="panel panel-Global">
+    <div class="panel-header">
+      <div class="panel-title"><span class="panel-dot"></span>Global</div>
+      <div class="panel-count" id="count-Global"></div>
+    </div>
+    <div class="word-cloud" id="cloud-Global"><div class="state-msg"><div class="spinner"></div></div></div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="overlay" id="overlay" onclick="closeOverlay(event)">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-word-row">
+          <span class="modal-word" id="m-word"></span>
+          <span class="modal-cat-badge" id="m-badge"></span>
+        </div>
+        <div class="modal-meta" id="m-meta"></div>
+      </div>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="sent-label">Rationale</div>
+      <div id="m-sents"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Similarity Section -->
+<div class="sim-section">
+  <div class="sim-head">
+    <div class="sim-title">Rationale Similarity Matrix</div>
+    <div class="sim-subtitle">
+      <span class="dot"></span>
+      Cosine Similarity of Word-Frequency Vectors
+    </div>
+  </div>
+  <div class="sim-cols">
+    <div>
+      <div class="sim-col-label">Treatment conditions <span class="cats">SSP · SPP · PPS · PSS</span></div>
+      <div class="sim-model-grid" id="sim-part1"></div>
+    </div>
+    <div>
+      <div class="sim-col-label">Material Context <span class="cats">LOCAL · GLOBAL</span></div>
+      <div class="sim-model-grid" id="sim-part2"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── 配置 ──────────────────────────────────────────────────
+const MODEL_KEY = {
+  DeepSeek: 'deepseek-v3.1-250821',
+  Qwen3:    'qwen3-235b-a22b',
+  Gemini:   'gemini-2.5-pro-preview-06-05',
+  'GPT-5':  'gpt-5-chat-latest',
+};
+const MODEL_LABEL = {
+  DeepSeek: 'DeepSeek V3', Qwen3: 'Qwen3 235B',
+  Gemini: 'Gemini 2.5 Pro', 'GPT-5': 'GPT-5',
+};
+const MODEL_COLOR = {
+  DeepSeek: '#d44', Qwen3: '#4a8fd4', Gemini: '#4ab84a', 'GPT-5': '#aa6ed4'
+};
+const CAT_ACCENT = {
+  SSP: '#2a5caa', SPP: '#d4900a', PPS: '#d4900a',
+  PSS: '#2a5caa', Local: '#1a9a4a', Global: '#7a4aba',
+};
+const CATS = ['SSP','SPP','PPS','PSS','Local','Global'];
+const TOP_N = 50;
+const MAX_SENT = 8;
+
+// ── Similarity data (hardcoded) ────────────────────────────
+const SIM_DATA = {
+  part1: {
+    DeepSeek: {
+      labels: ['PPS','PSS','SPP','SSP'],
+      matrix: [
+        [1.0000,0.9555,0.9636,0.9697],
+        [0.9555,1.0000,0.9749,0.9644],
+        [0.9636,0.9749,1.0000,0.9570],
+        [0.9697,0.9644,0.9570,1.0000],
+      ]
+    },
+    Gemini: {
+      labels: ['PPS','PSS','SPP','SSP'],
+      matrix: [
+        [1.0000,0.7708,0.8490,0.8058],
+        [0.7708,1.0000,0.8402,0.8661],
+        [0.8490,0.8402,1.0000,0.9193],
+        [0.8058,0.8661,0.9193,1.0000],
+      ]
+    },
+    'GPT-5': {
+      labels: ['PPS','PSS','SPP','SSP'],
+      matrix: [
+        [1.0000,0.9755,0.9654,0.9392],
+        [0.9755,1.0000,0.9702,0.9577],
+        [0.9654,0.9702,1.0000,0.9469],
+        [0.9392,0.9577,0.9469,1.0000],
+      ]
+    },
+    Qwen3: {
+      labels: ['PPS','PSS','SPP','SSP'],
+      matrix: [
+        [1.0000,0.9212,0.9047,0.9138],
+        [0.9212,1.0000,0.9170,0.8994],
+        [0.9047,0.9170,1.0000,0.9155],
+        [0.9138,0.8994,0.9155,1.0000],
+      ]
+    },
+  },
+  part2: {
+    DeepSeek: { labels:['Local','Global'], matrix:[[1.0000,0.2923],[0.2923,1.0000]] },
+    Gemini:   { labels:['Local','Global'], matrix:[[1.0000,0.4856],[0.4856,1.0000]] },
+    'GPT-5':  { labels:['Local','Global'], matrix:[[1.0000,0.6798],[0.6798,1.0000]] },
+    Qwen3:    { labels:['Local','Global'], matrix:[[1.0000,0.4888],[0.4888,1.0000]] },
+  }
+};
+
+// ── Txt path builder ───────────────────────────────────────
+function txtPath(modelLabel, cat) {
+  const mk = MODEL_KEY[modelLabel];
+  if (cat === 'Local')  return `txt_exports/${mk}/merged_d6_3_${mk}.txt`;
+  if (cat === 'Global') return `txt_exports/${mk}/merged_d6_6_${mk}.txt`;
+  return `txt_exports/${mk}/merged_d7_d10_${mk}_${cat}.txt`;
+}
+function corpusToCategory(cf) {
+  if (cf.includes('_SSP')) return 'SSP';
+  if (cf.includes('_SPP')) return 'SPP';
+  if (cf.includes('_PPS')) return 'PPS';
+  if (cf.includes('_PSS')) return 'PSS';
+  if (cf.includes('d6_3')) return 'Local';
+  if (cf.includes('d6_6')) return 'Global';
+  return null;
+}
+function corpusToModel(cf) {
+  for (const [label, key] of Object.entries(MODEL_KEY)) {
+    if (cf.includes(key)) return label;
+  }
+  return null;
+}
+
+// ── State ──────────────────────────────────────────────────
+let freqData = {};
+let curModel = 'DeepSeek';
+const TXT_CACHE = {};
+
+// ── Load CSV ───────────────────────────────────────────────
+async function loadCSV() {
+  const resp = await fetch('word_freq/all_freq.csv');
+  if (!resp.ok) throw new Error('无法加载 all_freq.csv: ' + resp.status);
+  parseCSV(await resp.text());
+}
+function parseCSV(text) {
+  const lines = text.replace(/^\uFEFF/, '').split('\n').filter(l => l.trim());
+  const h = lines[0].split(',');
+  const iModel = h.indexOf('model'), iCorpus = h.indexOf('corpus_file');
+  const iWord  = h.indexOf('word'),  iCount  = h.indexOf('count');
+  const tmp = {};
+  for (let i = 1; i < lines.length; i++) {
+    const c = lines[i].split(',');
+    const corpus = c[iCorpus]?.trim(), word = c[iWord]?.trim();
+    const count  = parseInt(c[iCount]) || 0;
+    if (!corpus || !word) continue;
+    const model = corpusToModel(corpus), cat = corpusToCategory(corpus);
+    if (!model || !cat) continue;
+    if (!tmp[model]) tmp[model] = {};
+    if (!tmp[model][cat]) tmp[model][cat] = {};
+    tmp[model][cat][word] = (tmp[model][cat][word] || 0) + count;
+  }
+  for (const [model, cats] of Object.entries(tmp)) {
+    freqData[model] = {};
+    for (const [cat, wordMap] of Object.entries(cats)) {
+      freqData[model][cat] = Object.entries(wordMap)
+        .map(([word, count]) => ({ word, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, TOP_N);
+    }
+  }
+}
+
+// ── Render word clouds ─────────────────────────────────────
+function getTier(count, max) {
+  const r = max ? count / max : 0;
+  if (r >= 0.75) return 5;
+  if (r >= 0.50) return 4;
+  if (r >= 0.30) return 3;
+  if (r >= 0.15) return 2;
+  return 1;
+}
+function renderAll(model) {
+  let totalFreq = 0, totalUniq = 0;
+  CATS.forEach(cat => {
+    const words = freqData[model]?.[cat] || [];
+    const container = document.getElementById('cloud-' + cat);
+    const countEl   = document.getElementById('count-' + cat);
+    const max = words[0]?.count || 1;
+    const catTotal = words.reduce((s, w) => s + w.count, 0);
+    totalFreq += catTotal; totalUniq += words.length;
+    // countEl.textContent = catTotal.toLocaleString() + '词 · ' + words.length + '个';
+    container.innerHTML = '';
+    words.forEach(({ word, count }, idx) => {
+      const tag = document.createElement('span');
+      tag.className = 'word-tag t' + getTier(count, max);
+      tag.textContent = word;
+      tag.title = word + ' · ' + count;
+      // stagger: cap at 800ms total, 12ms per tag
+      tag.style.animationDelay = Math.min(idx * 12, 400) + 'ms';
+      tag.onclick = () => openModal(model, cat, word, count);
+      container.appendChild(tag);
+    });
+    if (words.length === 0) container.innerHTML = '<div class="state-msg">暂无数据</div>';
+  });
+  document.getElementById('stats-name').textContent = MODEL_LABEL[model];
+  // document.getElementById('stats-info').textContent =
+  //   `· 总词频 ${totalFreq.toLocaleString()}`;
+}
+
+// ── Similarity matrix ──────────────────────────────────────
+const SIM_ORDER = ['DeepSeek','Qwen3','Gemini','GPT-5'];
+
+// Parse hex color to rgb components
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+  return [r,g,b];
+}
+// Expand short hex like #d44 → #dd4444
+function expandHex(hex) {
+  if (hex.length === 4) return '#' + hex[1]+hex[1]+hex[2]+hex[2]+hex[3]+hex[3];
+  return hex;
+}
+
+function buildMatrixHTML(labels, matrix, hexColor) {
+  const offDiag = [];
+  matrix.forEach((row,i) => row.forEach((v,j) => { if (i!==j) offDiag.push(v); }));
+  const lo = Math.min(...offDiag), hi = Math.max(...offDiag);
+  const [r,g,b] = hexToRgb(expandHex(hexColor));
+
+  let html = `<table class="sim-table"><thead><tr><th></th>`;
+  labels.forEach(l => { html += `<th>${l}</th>`; });
+  html += `</tr></thead><tbody>`;
+  matrix.forEach((row,i) => {
+    html += `<tr><td class="row-label">${labels[i]}</td>`;
+    row.forEach((v,j) => {
+      const isDiag = i === j;
+      if (isDiag) {
+        html += `<td class="sim-cell diag">${v.toFixed(3)}</td>`;
+      } else {
+        // alpha 0.25–1.0 — wider range = more contrast between low and high values
+        const norm = hi > lo ? (v - lo) / (hi - lo) : 0.7;
+        const alpha = (0.25 + 0.75 * norm).toFixed(2);
+        html += `<td class="sim-cell" style="background:rgba(${r},${g},${b},${alpha})">${v.toFixed(3)}</td>`;
+      }
+    });
+    html += `</tr>`;
+  });
+  html += `</tbody></table>`;
+  return html;
+}
+
+function buildBarHTML(simValue, hexColor) {
+  const pct = (simValue * 100).toFixed(1);
+  const [r,g,b] = hexToRgb(expandHex(hexColor));
+  return `<div class="sim-bar-inner">
+    <div class="sim-bar-scale"><span>0</span><span>0.5</span><span>1.0</span></div>
+    <div class="sim-bar-track">
+      <div class="sim-bar-fill" style="width:${pct}%;background:rgb(${r},${g},${b})"></div>
+    </div>
+    <div class="sim-bar-value" style="color:rgb(${r},${g},${b})">${simValue.toFixed(4)}</div>
+    <div class="sim-bar-foot">Local–Global Cosine Similarity</div>
+  </div>`;
+}
+
+function renderSimilarity() {
+  const p1 = document.getElementById('sim-part1');
+  const p2 = document.getElementById('sim-part2');
+  p1.innerHTML = ''; p2.innerHTML = '';
+
+  SIM_ORDER.forEach(model => {
+    const color = MODEL_COLOR[model];
+    const label = MODEL_LABEL[model];
+    const d1 = SIM_DATA.part1[model];
+    const d2 = SIM_DATA.part2[model];
+    // Local↔Global value is off-diagonal [0][1]
+    const lgVal = d2.matrix[0][1];
+
+    const head = `<div class="sim-card-head">
+      <span class="sim-model-dot" style="background:${color}"></span>
+      <span class="sim-card-name">${label}</span>
+    </div>`;
+
+    const card1 = document.createElement('div');
+    card1.className = 'sim-card';
+    card1.innerHTML = head + buildMatrixHTML(d1.labels, d1.matrix, color);
+    p1.appendChild(card1);
+
+    const card2 = document.createElement('div');
+    card2.className = 'sim-card';
+    card2.innerHTML = head + buildBarHTML(lgVal, color);
+    p2.appendChild(card2);
+  });
+}
+
+// ── Model switch with fade ─────────────────────────────────
+function setModel(model) {
+  curModel = model;
+  document.querySelectorAll('.model-tab').forEach(b =>
+    b.classList.toggle('active', b.dataset.m === model)
+  );
+  // Fade all panels out, re-render, fade back in
+  const clouds = CATS.map(c => document.getElementById('cloud-' + c));
+  clouds.forEach(el => { el.style.opacity = '0'; el.style.transition = 'opacity 0.12s'; });
+  setTimeout(() => {
+    renderAll(model);
+    clouds.forEach(el => { el.style.opacity = '1'; el.style.transition = 'opacity 0.22s'; });
+  }, 130);
+}
+
+// ── Scroll reveal ──────────────────────────────────────────
+function initReveal() {
+  // Add reveal class to panels and sim cards
+  document.querySelectorAll('.panel').forEach((el, i) => {
+    el.classList.add('reveal');
+    el.style.transitionDelay = (i * 50) + 'ms';
+  });
+  document.querySelectorAll('.sim-card').forEach((el, i) => {
+    el.classList.add('reveal');
+    el.style.transitionDelay = (i * 60) + 'ms';
+  });
+
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); obs.unobserve(e.target); } });
+  }, { threshold: 0.08 });
+
+  document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+}
+
+// ── Modal ──────────────────────────────────────────────────
+async function openModal(model, cat, word, count) {
+  document.getElementById('m-word').textContent = word;
+  const badge = document.getElementById('m-badge');
+  badge.textContent = cat;
+  badge.className = 'modal-cat-badge badge-' + cat;
+  document.getElementById('m-meta').textContent =
+    MODEL_LABEL[model] + '  ·  Word Frequency: ' + count.toLocaleString();
+  document.getElementById('m-sents').innerHTML =
+    '<div class="state-msg"><div class="spinner"></div><span>Loading rationale sentences…</span></div>';
+  document.getElementById('overlay').style.setProperty('--modal-accent', CAT_ACCENT[cat]);
+  document.getElementById('overlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
+
+  const cacheKey = model + '/' + cat;
+  let lines;
+  if (TXT_CACHE[cacheKey]) {
+    lines = TXT_CACHE[cacheKey];
+  } else {
+    try {
+      const resp = await fetch(txtPath(model, cat));
+      if (!resp.ok) throw new Error(resp.status);
+      lines = (await resp.text()).split('\n').map(l => l.trim()).filter(Boolean);
+      TXT_CACHE[cacheKey] = lines;
+    } catch (e) {
+      document.getElementById('m-sents').innerHTML =
+        `<div class="no-sent">无法加载语料文件<br><small>${txtPath(model, cat)}</small></div>`;
+      return;
+    }
+  }
+  const matches = lines.filter(l => l.includes(word)).slice(0, MAX_SENT);
+  const container = document.getElementById('m-sents');
+  if (matches.length === 0) {
+    container.innerHTML = '<div class="no-sent">未找到包含该词的语料</div>';
+    return;
+  }
+  const re = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+  container.innerHTML = matches
+    .map(s => `<div class="sent-item">${s.replace(re, `<mark>${word}</mark>`)}</div>`)
+    .join('');
+}
+function closeOverlay(e) { if (e.target === document.getElementById('overlay')) closeModal(); }
+function closeModal() {
+  document.getElementById('overlay').classList.remove('open');
+  document.body.style.overflow = '';
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+// ── Init ───────────────────────────────────────────────────
+(async () => {
+  try {
+    await loadCSV();
+    renderAll('DeepSeek');
+    renderSimilarity();
+    initReveal();
+  } catch (e) {
+    document.querySelectorAll('.word-cloud').forEach(el => {
+      el.innerHTML = `<div class="state-msg" style="color:#c44">
+        加载失败：${e.message}<br>
+        <small style="margin-top:6px;color:var(--text-muted)">请通过本地服务器打开（如 python -m http.server）</small>
+      </div>`;
+    });
+    renderSimilarity();
+    initReveal();
+  }
+})();
+</script>
+</div><!-- /page-wrap -->
+</body>
+</html>
